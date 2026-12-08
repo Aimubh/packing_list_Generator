@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Packing List Generator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a dispatch-desk tool: exact and calm, no decoration.
+   IDEA: an engineering datasheet: a cobalt title strip, then dense exact panels.
+   PICTURE: the lots themselves, each a mini packing slip showing its heats and pieces.
+   COLOUR and TYPE: cobalt #1240e0 strip, white and black, pale #eef2ff zones; night #0a0d18. Space Grotesk 600 + Inter.
+   LAYOUT: strip with upload + settings, then a stats row, then the lot grid, then balance stock. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--mut:light-dark(#566079,#9aa3bd);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#cfd6ea,#28304a);--co:#1240e0;--co2:light-dark(#1240e0,#7f9bff);--warn:light-dark(#9a3b00,#ffb37a);--ok:light-dark(#0b6b3a,#6fe0a4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:'Space Grotesk',Inter,sans-serif;font-weight:600;line-height:1.05;margin:0;text-wrap:balance}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+button,input,select{font:inherit;font-size:16px}
+button{min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--co2);background:var(--co);color:#fff;font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--co2)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #ff9f1c;outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.strip{background:var(--co);color:#fff}
+.strip h1{font-size:clamp(28px,4vw,44px)}
+.strip p{margin:8px 0 0;max-width:68ch;color:#dfe6ff}
+.ctl{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2fr);gap:16px;margin-top:24px}
+.drop{border:2px dashed #9fb4ff;border-radius:12px;padding:18px;display:flex;flex-direction:column;justify-content:center;gap:8px;background:#0f35c4;cursor:pointer;min-height:150px}
+.drop.on{background:#0a2aa0;border-color:#fff}
+.drop b{font-size:17px}.drop small{color:#c9d5ff;font-size:14px}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;background:#0f35c4;border-radius:12px;padding:14px}
+.set label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#c9d5ff}
+.set input,.set select{min-height:44px;border-radius:8px;border:1px solid #6d8bff;background:#fff;color:#0b0d14;padding:0 10px;width:100%}
+.set .wide{grid-column:span 2}.set .sh{grid-column:1/-1;font-size:15px;color:#fff;margin:4px 0 -2px}.set .chk{flex-direction:row;align-items:center;gap:10px;color:#fff;font-size:14px;min-height:44px}.set .chk input{width:20px;height:20px;min-height:0;flex:none}
+@media(max-width:760px){.ctl{grid-template-columns:minmax(0,1fr)}.set .wide{grid-column:span 1}}
+</style>
+<header class="band strip"><div class="wrap">
+  <h1>Ferro nickel packing list generator</h1>
+  <p>Upload the finished-goods sheet. The generator reads each heat's piece weights from its WT formula and builds lots in heat order: each lot takes the next heat in full, then tops up to the weight window with pieces from a balance heat. The balance heat is used across lots until it is finished, and only then is a new one opened (7148 + 7149 AB, then 7151 + 7149 CD…). Fill in the report details, untick any lot you're not shipping, and download the test report as Excel or PDF.</p>
+  <div class="ctl">
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".xlsx">
+      <b id="fname">Drop your .xlsx here or tap to choose</b>
+      <small id="fmeta">Needs columns HEAT NO, WT (as =piece+piece+…), NI, P%. NO. OF PCS is used as a check.</small>
+    </label>
+    <form class="set" id="set" onsubmit="return false">
+      <h3 class="sh">Report details</h3>
+      <label class="wide">BC/TC No<input id="tcNo" placeholder="BC/TC NO/18/2026-27"></label>
+      <label class="wide">Inv No<input id="invNo" placeholder="ST/26-27/000033"></label>
+      <label>Date<input id="date"></label>
+      <label>Vehicle No<input id="vehicle" placeholder="MH40-CD7053"></label>
+      <label>Grade<input id="grade" value="FE NI"></label>
+      <label>Report title<input id="title" value="TEST REPORT"></label>
+      <h3 class="sh">Lot rules</h3>
+      <label>Min lot kg<input id="min" type="number" step="1" value="300"></label>
+      <label>Max lot kg<input id="max" type="number" step="1" value="350"></label>
+      <label>Max heats / lot<select id="mh"><option value="3">3 (prefer 2)</option><option value="2">2 only</option></select></label>
+      <label>P % cap<input id="pcap" type="number" step="0.01" value="0.04"></label>
+      <label class="chk wide"><input type="checkbox" id="leftover" checked> Put leftover pieces in a last lot</label>
+    </form>
+  </div>
+</div></header>
+
+<style>
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.stat{background:var(--zone);padding:14px 16px}
+.stat span{display:block;font-size:13px;color:var(--mut)}
+.stat b{font:600 clamp(22px,3vw,32px)/1.1 'Space Grotesk',sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:20px 0 12px}
+.bar h2{font-size:clamp(22px,2.6vw,30px)}
+.msg{font-size:14px;color:var(--mut)}.msg.err{color:var(--warn)}.msg.good{color:var(--ok)}
+.notes{margin:12px 0 0;padding:12px 16px;border-left:3px solid var(--warn);background:var(--zone);font-size:14px}
+.notes:empty{display:none}.notes li{margin:2px 0}
+@media(max-width:600px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section class="band"><div class="wrap">
+  <div class="stats" id="stats"></div>
+  <ul class="notes" id="notes"></ul>
+  <div class="bar">
+    <h2 id="lotsTitle">Lots</h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <span class="msg" id="dlmsg"></span>
+      <button id="dlX" disabled>Test report .xlsx</button>
+      <button id="dlP" class="ghost" disabled>Test report .pdf</button>
+    </div>
+  </div>
+  <p class="msg" id="src"></p>
+</div></section>
+
+<style>
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}
+.lot{border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.lot header{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:12px 14px;background:var(--zone);border-bottom:1px solid var(--line)}
+.lot h3{font-size:20px}.lot .kg{font:600 20px 'Space Grotesk',sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lot .tag{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut);margin-left:8px;white-space:nowrap}
+.lot .tag.t3,.lot .tag.lo{border-color:var(--warn);color:var(--warn)}
+.lot table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.lot th,.lot td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.lot th{font-weight:500;color:var(--mut);font-size:12px}
+.lot th:first-child,.lot td:first-child{text-align:left}
+.lot tr.tot td{font-weight:600;border-bottom:0}
+.lot .pcs{padding:8px 14px 12px;font-size:13px;color:var(--mut);line-height:1.5}
+.lot .pcs b{color:var(--ink);font-weight:500}
+.lot footer{margin-top:auto;padding:0 14px 14px}.lot.off{opacity:.45}.inc{display:flex;align-items:center;gap:8px;font-size:14px;min-height:40px;cursor:pointer}.inc input{width:20px;height:20px}
+.lot footer button{min-height:40px;font-size:14px;padding:0 14px}
+.empty{padding:40px 20px;text-align:center;color:var(--mut);border:1px dashed var(--line);border-radius:12px}
+@media(max-width:400px){.grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap"><div class="grid" id="lots"></div></div></section>
+
+<style>
+.bal table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.bal th,.bal td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right}
+.bal th{color:var(--mut);font-weight:500;font-size:13px}
+.bal th:first-child,.bal td:first-child,.bal td:last-child,.bal th:last-child{text-align:left}
+.bal h2{font-size:24px;margin-bottom:10px}
+</style>
+<section class="band bal" id="balSec" style="padding-top:0"><div class="wrap">
+  <h2>Balance stock</h2>
+  <p class="msg" id="balNote"></p>
+  <div class="scroll"><table id="bal"></table></div>
+</div></section>
+
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+<script>
+/*CORE*/
+</script>
+<script>
+{
+const SAMPLE = /*SAMPLE*/;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const f1 = (x) => String(Math.round(x * 10) / 10), f2 = (x) => x.toFixed(2), f3 = (x) => x.toFixed(3);
+const today = () => { const d = new Date(); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); };
+const KEEP = ['min', 'max', 'mh', 'pcap', 'title', 'grade', 'tcNo', 'invNo', 'vehicle'], CHK = ['leftover'];
+$('date').value = today();
+try { const s = JSON.parse(localStorage.getItem('plg-settings2') || '{}'); for (const k of KEEP) if (s[k] != null) $(k).value = s[k]; for (const k of CHK) if (s[k] != null) $(k).checked = s[k]; } catch (e) {}
+
+let stock = SAMPLE, isSample = true, result = null, downloads = null, off = new Set();
+
+const opts = () => ({ min: +$('min').value || 300, max: +$('max').value || 350, maxHeats: +$('mh').value, pCap: +$('pcap').value, leftoverLot: $('leftover').checked });
+const meta = () => ({ title: $('title').value.trim() || 'TEST REPORT', tcNo: $('tcNo').value.trim(), invNo: $('invNo').value.trim(), date: $('date').value.trim(), vehicle: $('vehicle').value.trim(), grade: $('grade').value.trim() });
+const chosen = () => result ? result.lots.filter((l) => !off.has(l.no)) : [];
+function remember() { try { const s = {}; for (const k of KEEP) s[k] = $(k).value; for (const k of CHK) s[k] = $(k).checked; localStorage.setItem('plg-settings2', JSON.stringify(s)); } catch (e) {} }
+
+function stats() {
+  const sel = chosen(), t = PLG.totals(sel);
+  $('stats').innerHTML = [['Lots in report', sel.length + ' of ' + result.lots.length], ['Report weight', f1(t.qty) + ' kg'], ['Avg Ni / P %', f2(t.ni) + ' / ' + f3(t.p)], ['Pieces', t.pcs]]
+    .map(([k, v]) => '<div class="stat"><span>' + k + '</span><b>' + esc(v) + '</b></div>').join('');
+  const ok = sel.length && window.ExcelJS;
+  $('dlX').disabled = !ok; $('dlP').disabled = !(sel.length && window.jspdf && window.jspdf.jsPDF);
+}
+
+function run() {
+  const o = opts(); remember();
+  if (o.min >= o.max) { $('notes').innerHTML = '<li>Min lot kg must be below max lot kg.</li>'; return; }
+  result = PLG.allocate(stock.heats, o); off = new Set();
+  const notes = [];
+  for (const e of stock.excluded) notes.push('Heat ' + esc(e.heat) + ' left out: ' + esc(e.reason) + '.');
+  for (const w of stock.warnings) notes.push(esc(w));
+  const lo = result.lots.filter((l) => l.leftover);
+  const outs = result.lots.filter((l) => l.out);
+  if (outs.length) notes.push('Lot ' + outs.map((l) => l.no).join(', ') + ' could not reach ' + o.min + '–' + o.max + ' kg: the balance heat ran out' + (o.maxHeats < 3 ? ' and a 3rd heat is not allowed. Choose "3 (prefer 2)" to fix this' : '') + '.');
+  if (lo.length) notes.push('Last ' + (lo.length > 1 ? lo.length + ' lots hold' : 'lot holds') + ' leftover pieces (' + f1(result.leftoverKg) + ' kg) and may be outside ' + o.min + '–' + o.max + ' kg.');
+  $('notes').innerHTML = notes.map((n) => '<li>' + n + '</li>').join('');
+  $('src').textContent = (isSample ? 'Showing your sample sheet. Upload the current sheet to generate real lots. ' : 'Source: ' + stock.file + '. ') + stock.heats.length + ' heats, ' + f1(result.totalStock) + ' kg of stock. Heats are used in the order they appear in the sheet.';
+  $('lotsTitle').textContent = result.lots.length + ' lots';
+  $('lots').innerHTML = result.lots.length ? result.lots.map((l) => {
+    const rows = l.rows.map((r) => '<tr><td>' + esc(r.label) + '</td><td>' + f1(r.qty) + '</td><td>' + f2(r.ni) + '</td><td>' + f2(r.p) + '</td><td>' + r.pcs + '</td></tr>').join('');
+    const pcs = l.rows.map((r) => '<div><b>' + esc(r.label) + ':</b> ' + r.pieces.map((w, i) => PLG.letters(r.pieceIdx[i]) + ' ' + w).join(', ') + '</div>').join('');
+    const tag = l.out ? '<span class="tag lo">outside ' + esc(opts().min + '–' + opts().max) + ' kg</span>' : l.leftover ? '<span class="tag lo">leftover</span>' : '<span class="tag' + (l.rows.length === 3 ? ' t3' : '') + '">' + l.rows.length + ' heat' + (l.rows.length > 1 ? 's' : '') + '</span>';
+    return '<article class="lot" id="lot' + l.no + '"><header><h3>Lot ' + l.no + tag + '</h3><span class="kg">' + f1(l.qty) + ' kg</span></header>' +
+      '<div class="scroll"><table><thead><tr><th>Heat</th><th>Weight</th><th>Ni %</th><th>P %</th><th>Pcs</th></tr></thead><tbody>' + rows +
+      '<tr class="tot"><td>Total</td><td>' + f1(l.qty) + '</td><td>' + f2(l.ni) + '</td><td>' + f3(l.p) + '</td><td>' + l.pcs + '</td></tr></tbody></table></div>' +
+      '<div class="pcs">' + pcs + '</div><footer><label class="inc"><input type="checkbox" data-lot="' + l.no + '" checked> Include in test report</label></footer></article>';
+  }).join('') : '<div class="empty">No lot fits the weight window. Widen the window or allow 3 heats.</div>';
+  $('balSec').hidden = !result.balance.length;
+  $('balNote').textContent = 'Pieces not in any lot. Carry them into the next stock sheet, or tick "Put leftover pieces in a last lot".';
+  $('bal').innerHTML = '<thead><tr><th>Heat</th><th>Weight</th><th>Ni %</th><th>P % (lab)</th><th>Pcs</th><th>Piece weights</th></tr></thead><tbody>' +
+    result.balance.map((b) => '<tr><td>' + esc(b.label) + '</td><td>' + f1(b.qty) + '</td><td>' + f2(b.ni) + '</td><td>' + f2(b.p) + '</td><td>' + b.pieces.length + '</td><td>' + b.pieces.join(', ') + '</td></tr>').join('') + '</tbody>';
+  stats();
+}
+
+function fileBase(m) { const n = (m.tcNo || 'Test report').replace(/[^A-Za-z0-9 _.-]+/g, ' ').replace(/\s+/g, ' ').trim(); return n || 'Test report'; }
+async function save(kind) {
+  const msg = $('dlmsg'), sel = chosen(), m = meta();
+  if (!sel.length) return;
+  if (!downloads) { msg.className = 'msg err'; msg.textContent = 'Downloads are not available in this view. Open the artifact on claude.ai in a browser.'; return; }
+  const missing = [['BC/TC No', m.tcNo], ['Inv No', m.invNo], ['Vehicle No', m.vehicle]].filter((x) => !x[1]).map((x) => x[0]);
+  let data, name;
+  try {
+    if (kind === 'xlsx') { data = new Blob([await PLG.buildReport(ExcelJS, sel, m).xlsx.writeBuffer()]); name = fileBase(m) + '.xlsx'; }
+    else { data = PLG.buildPdf(window.jspdf.jsPDF, sel, m).output('blob'); name = fileBase(m) + '.pdf'; }
+  } catch (e) { msg.className = 'msg err'; msg.textContent = 'Could not build the file: ' + (e && e.message ? e.message : e); return; }
+  try {
+    await downloads.save({ filename: name, data });
+    msg.className = 'msg good'; msg.textContent = 'Saved ' + name + (missing.length ? '. Blank: ' + missing.join(', ') : '');
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = e && e.code === 'declined' ? 'Download cancelled.' : e && e.code === 'rate_limited' ? 'A download prompt is already open. Try again in a moment.' : 'Could not save the file' + (e && e.code ? ' (' + e.code + ')' : '') + '.';
+  }
+}
+
+async function loadFile(file) {
+  if (!file) return;
+  if (!/\.xlsx$/i.test(file.name)) { $('fmeta').textContent = 'Please choose an .xlsx file (re-save an old .xls as .xlsx first).'; return; }
+  if (!window.ExcelJS) { $('fmeta').textContent = 'The Excel library is still loading. Try again in a moment.'; return; }
+  $('fname').textContent = file.name; $('fmeta').textContent = 'Reading…';
+  try {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await file.arrayBuffer());
+    const p = PLG.parseWorkbook(wb);
+    if (p.error) { $('fmeta').textContent = p.error; return; }
+    if (!p.heats.length) { $('fmeta').textContent = 'No heats with weight, NI and P were found.'; return; }
+    stock = { heats: p.heats, excluded: p.excluded, warnings: p.warnings, file: file.name + ' / ' + p.sheetName };
+    isSample = false;
+    $('fmeta').textContent = p.heats.length + ' heats read from sheet "' + p.sheetName + '". Choose another file to replace it.';
+    run();
+  } catch (e) { $('fmeta').textContent = 'Could not read this file: ' + (e && e.message ? e.message : e); }
+}
+
+$('file').addEventListener('change', (e) => loadFile(e.target.files[0]));
+const drop = $('drop');
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('on'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('on'));
+drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('on'); loadFile(e.dataTransfer.files[0]); });
+for (const id of ['min', 'max', 'mh', 'pcap', 'leftover']) $(id).addEventListener('change', run);
+for (const id of ['title', 'grade', 'tcNo', 'invNo', 'vehicle']) $(id).addEventListener('input', remember);
+$('dlX').addEventListener('click', () => save('xlsx'));
+$('dlP').addEventListener('click', () => save('pdf'));
+$('lots').addEventListener('change', (e) => { const c = e.target.closest('input[data-lot]'); if (!c) return; const n = +c.dataset.lot; c.checked ? off.delete(n) : off.add(n); $('lot' + n).classList.toggle('off', !c.checked); stats(); });
+run();
+if (window.claude && claude.use) claude.use('downloads').then((d) => { downloads = d; if (!d) { $('dlmsg').className = 'msg err'; $('dlmsg').textContent = 'Downloads are not available in this view.'; } });
+else { $('dlmsg').textContent = 'Downloads work when this page is opened as a Claude artifact.'; }
+}
+</script>
+</body>
+</html>

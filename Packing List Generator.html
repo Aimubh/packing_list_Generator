@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Packing List Generator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a dispatch-desk tool: exact and calm, no decoration.
+   IDEA: an engineering datasheet: a cobalt title strip, then dense exact panels.
+   PICTURE: the lots themselves, each a mini packing slip showing its heats and pieces.
+   COLOUR and TYPE: cobalt #1240e0 strip, white and black, pale #eef2ff zones; night #0a0d18. Space Grotesk 600 + Inter.
+   LAYOUT: strip with upload + settings, then a stats row, then the lot grid, then balance stock. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--mut:light-dark(#566079,#9aa3bd);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#cfd6ea,#28304a);--co:#1240e0;--co2:light-dark(#1240e0,#7f9bff);--warn:light-dark(#9a3b00,#ffb37a);--ok:light-dark(#0b6b3a,#6fe0a4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:'Space Grotesk',Inter,sans-serif;font-weight:600;line-height:1.05;margin:0;text-wrap:balance}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+button,input,select{font:inherit;font-size:16px}
+button{min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--co2);background:var(--co);color:#fff;font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--co2)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #ff9f1c;outline-offset:2px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.strip{background:var(--co);color:#fff}
+.strip h1{font-size:clamp(28px,4vw,44px)}
+.strip p{margin:8px 0 0;max-width:68ch;color:#dfe6ff}
+.ctl{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2fr);gap:16px;margin-top:24px}
+.drop{border:2px dashed #9fb4ff;border-radius:12px;padding:18px;display:flex;flex-direction:column;justify-content:center;gap:8px;background:#0f35c4;cursor:pointer;min-height:150px}
+.drop.on{background:#0a2aa0;border-color:#fff}
+.drop b{font-size:17px}.drop small{color:#c9d5ff;font-size:14px}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;background:#0f35c4;border-radius:12px;padding:14px}
+.set label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#c9d5ff}
+.set input,.set select{min-height:44px;border-radius:8px;border:1px solid #6d8bff;background:#fff;color:#0b0d14;padding:0 10px;width:100%}
+.set .wide{grid-column:span 2}.set .sh{grid-column:1/-1;font-size:15px;color:#fff;margin:4px 0 -2px}.set .chk{flex-direction:row;align-items:center;gap:10px;color:#fff;font-size:14px;min-height:44px}.set .chk input{width:20px;height:20px;min-height:0;flex:none}
+@media(max-width:760px){.ctl{grid-template-columns:minmax(0,1fr)}.set .wide{grid-column:span 1}}
+</style>
+<header class="band strip"><div class="wrap">
+  <h1>Ferro nickel packing list generator</h1>
+  <p>Upload the finished-goods sheet. The generator reads each heat's piece weights from its WT formula and builds lots in heat order: each lot takes the next heat in full, then tops up to the weight window with pieces from a balance heat. The balance heat is used across lots until it is finished, and only then is a new one opened (7148 + 7149 AB, then 7151 + 7149 CD…). Fill in the report details, untick any lot you're not shipping, and download the test report as Excel or PDF.</p>
+  <div class="ctl">
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".xlsx">
+      <b id="fname">Drop your .xlsx here or tap to choose</b>
+      <small id="fmeta">Needs columns HEAT NO, WT (as =piece+piece+…), NI, P%. NO. OF PCS is used as a check.</small>
+    </label>
+    <form class="set" id="set" onsubmit="return false">
+      <h3 class="sh">Report details</h3>
+      <label class="wide">BC/TC No<input id="tcNo" placeholder="BC/TC NO/18/2026-27"></label>
+      <label class="wide">Inv No<input id="invNo" placeholder="ST/26-27/000033"></label>
+      <label>Date<input id="date"></label>
+      <label>Vehicle No<input id="vehicle" placeholder="MH40-CD7053"></label>
+      <label>Grade<input id="grade" value="FE NI"></label>
+      <label>Report title<input id="title" value="TEST REPORT"></label>
+      <h3 class="sh">Lot rules</h3>
+      <label>Min lot kg<input id="min" type="number" step="1" value="300"></label>
+      <label>Max lot kg<input id="max" type="number" step="1" value="350"></label>
+      <label>Max heats / lot<select id="mh"><option value="3">3 (prefer 2)</option><option value="2">2 only</option></select></label>
+      <label>P % cap<input id="pcap" type="number" step="0.01" value="0.04"></label>
+      <label class="chk wide"><input type="checkbox" id="leftover" checked> Put leftover pieces in a last lot</label>
+    </form>
+  </div>
+</div></header>
+
+<style>
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.stat{background:var(--zone);padding:14px 16px}
+.stat span{display:block;font-size:13px;color:var(--mut)}
+.stat b{font:600 clamp(22px,3vw,32px)/1.1 'Space Grotesk',sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:20px 0 12px}
+.bar h2{font-size:clamp(22px,2.6vw,30px)}
+.msg{font-size:14px;color:var(--mut)}.msg.err{color:var(--warn)}.msg.good{color:var(--ok)}
+.notes{margin:12px 0 0;padding:12px 16px;border-left:3px solid var(--warn);background:var(--zone);font-size:14px}
+.notes:empty{display:none}.notes li{margin:2px 0}
+@media(max-width:600px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section class="band"><div class="wrap">
+  <div class="stats" id="stats"></div>
+  <ul class="notes" id="notes"></ul>
+  <div class="bar">
+    <h2 id="lotsTitle">Lots</h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <span class="msg" id="dlmsg"></span>
+      <button id="dlX" disabled>Test report .xlsx</button>
+      <button id="dlP" class="ghost" disabled>Test report .pdf</button>
+    </div>
+  </div>
+  <p class="msg" id="src"></p>
+</div></section>
+
+<style>
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}
+.lot{border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.lot header{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:12px 14px;background:var(--zone);border-bottom:1px solid var(--line)}
+.lot h3{font-size:20px}.lot .kg{font:600 20px 'Space Grotesk',sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lot .tag{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut);margin-left:8px;white-space:nowrap}
+.lot .tag.t3,.lot .tag.lo{border-color:var(--warn);color:var(--warn)}
+.lot table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.lot th,.lot td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.lot th{font-weight:500;color:var(--mut);font-size:12px}
+.lot th:first-child,.lot td:first-child{text-align:left}
+.lot tr.tot td{font-weight:600;border-bottom:0}
+.lot .pcs{padding:8px 14px 12px;font-size:13px;color:var(--mut);line-height:1.5}
+.lot .pcs b{color:var(--ink);font-weight:500}
+.lot footer{margin-top:auto;padding:0 14px 14px}.lot.off{opacity:.45}.inc{display:flex;align-items:center;gap:8px;font-size:14px;min-height:40px;cursor:pointer}.inc input{width:20px;height:20px}
+.lot footer button{min-height:40px;font-size:14px;padding:0 14px}
+.empty{padding:40px 20px;text-align:center;color:var(--mut);border:1px dashed var(--line);border-radius:12px}
+@media(max-width:400px){.grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap"><div class="grid" id="lots"></div></div></section>
+
+<style>
+.bal table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.bal th,.bal td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right}
+.bal th{color:var(--mut);font-weight:500;font-size:13px}
+.bal th:first-child,.bal td:first-child,.bal td:last-child,.bal th:last-child{text-align:left}
+.bal h2{font-size:24px;margin-bottom:10px}
+</style>
+<section class="band bal" id="balSec" style="padding-top:0"><div class="wrap">
+  <h2>Balance stock</h2>
+  <p class="msg" id="balNote"></p>
+  <div class="scroll"><table id="bal"></table></div>
+</div></section>
+
+<script src="lib/exceljs.min.js"></script>
+<script src="lib/jspdf.umd.min.js"></script>
+<script src="lib/jspdf.plugin.autotable.min.js"></script>
+<script>
+// Packing-list generator core: parse stock sheet, allocate lots, build output workbook.
+(function (root) {
+  const PLG = {};
+
+  // ---------- parsing ----------
+  const norm = (s) => String(s == null ? '' : s).toUpperCase().replace(/\s+/g, ' ').trim();
+
+  function cellRaw(cell) {
+    let v = cell.value;
+    if (v && typeof v === 'object') {
+      if (v.richText) return { text: v.richText.map((t) => t.text).join('') };
+      if ('formula' in v || 'sharedFormula' in v) return { formula: v.formula || null, result: v.result };
+      if (v instanceof Date) return { text: v.toISOString() };
+    }
+    return { value: v };
+  }
+  function num(c) {
+    const r = cellRaw(c);
+    if (r.formula !== undefined) return typeof r.result === 'number' ? r.result : (r.result != null && !isNaN(+r.result) ? +r.result : null);
+    const v = r.value != null ? r.value : r.text;
+    if (v === null || v === undefined || v === '') return null;
+    const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/,/g, ''));
+    return isNaN(n) ? null : n;
+  }
+  function txt(c) {
+    const r = cellRaw(c);
+    if (r.formula !== undefined) return r.result == null ? '' : String(r.result);
+    return r.value != null ? String(r.value) : (r.text || '');
+  }
+
+  function findColumns(row) {
+    const cols = {};
+    row.eachCell({ includeEmpty: false }, (cell, col) => {
+      const h = norm(txt(cell));
+      if (!h) return;
+      if (cols.heat == null && /HEAT/.test(h)) cols.heat = col;
+      else if (cols.wt == null && /^(WT|WEIGHT|QTY|TOTAL QTY|NET WT|NET WEIGHT)\b/.test(h)) cols.wt = col;
+      else if (cols.ni == null && /^NI\b/.test(h) && !/KG/.test(h)) cols.ni = col;
+      else if (cols.p == null && /^P\b/.test(h) && !/KG/.test(h)) cols.p = col;
+      else if (cols.pcs == null && /(NO\.? ?OF+\b|NO\.? ?OFF|PCS|PIECES)/.test(h)) cols.pcs = col;
+    });
+    return cols;
+  }
+
+  function parsePieces(cell) {
+    const r = cellRaw(cell);
+    if (r.formula) {
+      const f = String(r.formula).replace(/^=/, '').replace(/\s+/g, '');
+      if (/^\d+(\.\d+)?(\+\d+(\.\d+)?)*$/.test(f)) return { pieces: f.split('+').map(Number), fromFormula: true };
+      return { pieces: null, error: 'formula "' + r.formula + '" is not a simple addition' };
+    }
+    const n = num(cell);
+    if (n == null) return { pieces: null, error: 'no weight' };
+    return { pieces: [n], fromFormula: false };
+  }
+
+  // Returns { heats:[{heat, ni, p, pieces:[w], pcsCol}], warnings:[], excluded:[], sheetName, title }
+  PLG.parseWorksheet = function (ws) {
+    const out = { heats: [], warnings: [], excluded: [], sheetName: ws.name };
+    let headerRow = null, cols = null;
+    for (let r = 1; r <= Math.min(ws.rowCount, 30); r++) {
+      const c = findColumns(ws.getRow(r));
+      if (c.heat && c.wt) { headerRow = r; cols = c; break; }
+    }
+    if (!headerRow) { out.error = 'Could not find a header row with HEAT NO and WT/QTY columns.'; return out; }
+    const missing = ['ni', 'p'].filter((k) => !cols[k]);
+    if (missing.length) { out.error = 'Could not find column(s): ' + missing.map((m) => (m === 'ni' ? 'NI %' : 'P %')).join(', '); return out; }
+    for (let r = headerRow + 1; r <= ws.rowCount; r++) {
+      const row = ws.getRow(r);
+      const heatTxt = txt(row.getCell(cols.heat)).trim();
+      if (!heatTxt) continue;
+      const heat = heatTxt;
+      const ni = num(row.getCell(cols.ni));
+      const p = num(row.getCell(cols.p));
+      const pcsCol = cols.pcs ? num(row.getCell(cols.pcs)) : null;
+      const pp = parsePieces(row.getCell(cols.wt));
+      if (!pp.pieces) { out.excluded.push({ heat, reason: pp.error }); continue; }
+      if (ni == null || p == null) { out.excluded.push({ heat, reason: 'missing ' + [ni == null ? 'NI %' : null, p == null ? 'P %' : null].filter(Boolean).join(' and ') }); continue; }
+      const pieces = pp.pieces.filter((w) => w > 0);
+      if (!pp.fromFormula && pcsCol > 1) out.warnings.push('Heat ' + heat + ': weight has no piece breakdown, treated as one piece.');
+      if (pp.fromFormula && pcsCol != null && pcsCol !== pieces.length) out.warnings.push('Heat ' + heat + ': ' + pieces.length + ' piece weights in the formula but NO. OF PCS says ' + pcsCol + '. Using the formula.');
+      out.heats.push({ heat, ni, p, pieces });
+    }
+    return out;
+  };
+
+  PLG.parseWorkbook = function (wb) {
+    let best = null;
+    wb.eachSheet((ws) => {
+      const res = PLG.parseWorksheet(ws);
+      if (!res.error && (!best || res.heats.length > best.heats.length)) best = res;
+      if (!best && res.error) best = best || null;
+    });
+    if (!best) {
+      const first = wb.worksheets[0];
+      return first ? PLG.parseWorksheet(first) : { error: 'Workbook has no sheets.' };
+    }
+    return best;
+  };
+
+  // ---------- allocation ----------
+  const r1 = (x) => Math.round(x * 1000) / 1000;
+  const sum = (a) => a.reduce((s, x) => s + x, 0);
+
+  // all non-empty subsets of items [{w,idx}] -> [{sum, items}]; capped for big heats
+  function subsets(items) {
+    const n = items.length;
+    const res = [];
+    if (n <= 14) {
+      for (let m = 1; m < 1 << n; m++) {
+        let s = 0; const it = [];
+        for (let i = 0; i < n; i++) if (m & (1 << i)) { s += items[i].w; it.push(items[i]); }
+        res.push({ sum: r1(s), items: it });
+      }
+    } else {
+      // large heat: prefixes of descending and ascending orders
+      const d = [...items].sort((a, b) => b.w - a.w), a = [...items].sort((x, y) => x.w - y.w);
+      for (const ord of [d, a]) { let s = 0; const it = []; for (const x of ord) { s += x.w; it.push(x); res.push({ sum: r1(s), items: [...it] }); } }
+    }
+    return res;
+  }
+
+  function prefixes(items) {
+    const res = []; let t = 0; const it = [];
+    for (const x of items) { t += x.w; it.push(x); res.push({ sum: r1(t), items: [...it] }); }
+    return res;
+  }
+  function runPlan(heats, o, target) {
+    const subs = o.prefixOnly ? prefixes : subsets;
+    const rem = heats.map((h) => h.pieces.map((w, i) => ({ w, idx: i })));
+    const lots = [];
+    const order = heats.map((_, i) => i);
+    let guard = 0;
+    while (guard++ < 10000) {
+      const ai = order.find((i) => rem[i].length);
+      if (ai === undefined) break;
+      const A = rem[ai];
+      const allA = r1(sum(A.map((x) => x.w)));
+      const nexts = order.filter((i) => i > ai && rem[i].length).slice(0, o.lookahead);
+      const cands = [];
+      const push = (parts, s, nh, dist) => {
+        if (s < o.min - 1e-9 || s > o.max + 1e-9) return;
+        let score = Math.abs(s - target) + dist * o.distPenalty;
+        if (nh === 3) score += o.threePenalty;
+        if (nh === 1) score -= 1000; // single heat is best
+        // avoid leaving a tiny tail on the partner heat
+        for (const pt of parts) {
+          const left = sum(rem[pt.hi].map((x) => x.w)) - sum(pt.items.map((x) => x.w));
+          if (left > 1e-9 && left < o.tailKg) score += o.tailPenalty;
+        }
+        cands.push({ parts, sum: s, nh, score });
+      };
+      // 1 heat
+      if (allA >= o.min && allA <= o.max) push([{ hi: ai, items: A }], allA, 1, 0);
+      else if (allA > o.max) for (const sA of subs(A)) push([{ hi: ai, items: sA.items }], sA.sum, 1, 0);
+      // 2 heats: all of A + part of B
+      if (allA < o.min) {
+        nexts.forEach((bi, d) => {
+          for (const sB of subs(rem[bi])) push([{ hi: ai, items: A }, { hi: bi, items: sB.items }], r1(allA + sB.sum), 2, d);
+        });
+      }
+      // 3 heats
+      if (o.maxHeats >= 3 && allA < o.min && !cands.some((c) => c.nh <= 2)) {
+        nexts.forEach((bi, d1) => {
+          const allB = sum(rem[bi].map((x) => x.w));
+          if (allA + allB >= o.min) return;
+          nexts.forEach((ci, d2) => {
+            if (ci <= bi) return;
+            for (const sC of subs(rem[ci])) push([{ hi: ai, items: A }, { hi: bi, items: rem[bi] }, { hi: ci, items: sC.items }], r1(allA + allB + sC.sum), 3, d1 + d2);
+          });
+        });
+      }
+      if (!cands.length) {
+        // A cannot be placed now: park it (becomes balance stock) and move on
+        lots.push({ parked: ai, items: A });
+        rem[ai] = [];
+        continue;
+      }
+      cands.sort((x, y) => x.score - y.score);
+      const best = cands[0];
+      const lot = { parts: best.parts.map((p) => ({ hi: p.hi, items: [...p.items] })), sum: best.sum };
+      for (const p of best.parts) {
+        const used = new Set(p.items.map((x) => x.idx));
+        rem[p.hi] = rem[p.hi].filter((x) => !used.has(x.idx));
+      }
+      lots.push(lot);
+    }
+    const real = lots.filter((l) => !l.parked);
+    const parked = lots.filter((l) => l.parked !== undefined);
+    const allocated = sum(real.map((l) => l.sum));
+    return { lots: real, parked, allocated, three: real.filter((l) => l.parts.length === 3).length };
+  }
+
+  // Strict chain: heats are used in sheet order. A lot = whatever is left of the current heat
+  // + pieces from the very next heat (+ the heat after, only if needed). No heat is started
+  // until the one before it is used up.
+  function runChain(heats, o, target) {
+    const rem = heats.map((h) => h.pieces.map((w, i) => ({ w, idx: i })));
+    const lots = [];
+    const W = (it) => sum(it.map((x) => x.w));
+    let ai = 0;
+    const nextFrom = (i) => { for (let k = i + 1; k < rem.length; k++) if (rem[k].length) return k; return -1; };
+    while (true) {
+      while (ai < rem.length && !rem[ai].length) ai++;
+      if (ai >= rem.length) break;
+      const A = rem[ai], allA = r1(W(A));
+      const bi = nextFrom(ai), ci = bi >= 0 ? nextFrom(bi) : -1;
+      const pick = (subFn, allowOut) => {
+        const c = [];
+        const add = (parts, s, nh) => {
+          const out = s < o.min - 1e-9 || s > o.max + 1e-9;
+          if (out && !allowOut) return;
+          const dev = out ? (s < o.min ? o.min - s : s - o.max) : 0;
+          c.push({ parts, sum: s, nh, out, score: dev * 1000 + (nh === 3 ? o.threePenalty : 0) + Math.abs(s - target) });
+        };
+        if (allA >= o.min) {
+          if (allA <= o.max) add([{ hi: ai, items: A }], allA, 1);
+          else for (const sA of subFn(A)) add([{ hi: ai, items: sA.items }], sA.sum, 1);
+          return c;
+        }
+        if (bi < 0) return c; // last heat, nothing to pair with
+        for (const sB of subFn(rem[bi])) add([{ hi: ai, items: A }, { hi: bi, items: sB.items }], r1(allA + sB.sum), 2);
+        const allB = W(rem[bi]);
+        if (o.maxHeats >= 3 && ci >= 0 && allA + allB < o.min && !c.some((x) => !x.out))
+          for (const sC of subFn(rem[ci])) add([{ hi: ai, items: A }, { hi: bi, items: rem[bi] }, { hi: ci, items: sC.items }], r1(allA + allB + sC.sum), 3);
+        return c;
+      };
+      let cands = pick(o.prefixOnly ? prefixes : subsets, false);
+      if (!cands.length && o.prefixOnly) cands = pick(subsets, false);
+      if (!cands.length) cands = pick(subsets, true).filter((x) => x.sum > 0 && bi >= 0);
+      if (!cands.length) { lots.push({ parked: ai }); break; } // end of stock: rest is leftover
+      cands.sort((x, y) => x.score - y.score);
+      const best = cands[0];
+      for (const p of best.parts) { const used = new Set(p.items.map((x) => x.idx)); rem[p.hi] = rem[p.hi].filter((x) => !used.has(x.idx)); }
+      lots.push({ parts: best.parts.map((p) => ({ hi: p.hi, items: [...p.items] })), sum: best.sum, out: best.out });
+    }
+    const real = lots.filter((l) => l.parts);
+    return { lots: real, allocated: sum(real.filter((l) => !l.out).map((l) => l.sum)), three: real.filter((l) => l.parts.length === 3).length, outCount: real.filter((l) => l.out).length };
+  }
+
+  // Full-heat + balance-heat mode (client practice):
+  // each lot = the next heat in sheet order taken in FULL + pieces from one "balance" heat.
+  // The balance heat is drawn down lot after lot until it is used up; only then is the next
+  // heat in sheet order opened as the new balance heat. If the balance heat runs out mid-lot,
+  // the new balance heat tops it up (3 heats).
+  function runAnchor(heats, o, target) {
+    const n = heats.length, W = (it) => sum(it.map((x) => x.w));
+    const rem = heats.map((h) => h.pieces.map((w, i) => ({ w, idx: i })));
+    const state = heats.map(() => 'free'); // free | full | bal
+    const lots = [];
+    let bal = -1;
+    const nextFree = (from) => { for (let k = from; k < n; k++) if (state[k] === 'free') return k; return -1; };
+    const openBal = () => { const k = nextFree(0); if (k >= 0) state[k] = 'bal'; return k; };
+    const take = (hi, items) => { const u = new Set(items.map((x) => x.idx)); rem[hi] = rem[hi].filter((x) => !u.has(x.idx)); };
+    const inWin = (s) => s >= o.min - 1e-9 && s <= o.max + 1e-9;
+    while (true) {
+      const H = nextFree(0);
+      if (H < 0) break;
+      state[H] = 'full';
+      const hKg = r1(W(rem[H]));
+      if (hKg >= o.min) {
+        // heat big enough on its own
+        if (hKg <= o.max) { lots.push({ parts: [{ hi: H, items: rem[H] }], sum: hKg }); rem[H] = []; continue; }
+        // bigger than max: ship a prefix and keep the rest as a balance heat later
+        const pf = prefixes(rem[H]).filter((x) => inWin(x.sum));
+        const pick = pf.length ? pf.reduce((a, b) => (Math.abs(a.sum - target) <= Math.abs(b.sum - target) ? a : b)) : null;
+        if (pick) { lots.push({ parts: [{ hi: H, items: pick.items }], sum: pick.sum }); take(H, pick.items); state[H] = 'free'; continue; }
+      }
+      if (bal < 0 || !rem[bal].length) { bal = openBal(); }
+      if (bal < 0) { lots.push({ parts: [{ hi: H, items: rem[H] }], sum: hKg, short: true }); rem[H] = []; continue; }
+      const cands = [];
+      const add = (parts, s, nh, out) => cands.push({ parts, sum: s, out, score: (out ? (s < o.min ? o.min - s : s - o.max) * 1000 : 0) + (nh === 3 ? o.threePenalty : 0) + Math.abs(s - target) });
+      for (const sub of [prefixes, subsets]) {
+        for (const sB of sub(rem[bal])) { const s = r1(hKg + sB.sum); if (inWin(s)) add([{ hi: H, items: rem[H] }, { hi: bal, items: sB.items }], s, 2, false); }
+        if (cands.length) break;
+      }
+      let nextBal = -1;
+      if (!cands.length && o.maxHeats >= 3) {
+        const allB = W(rem[bal]);
+        if (hKg + allB < o.min) {
+          nextBal = nextFree(0);
+          if (nextBal >= 0) for (const sub of [prefixes, subsets]) {
+            for (const sC of sub(rem[nextBal])) { const s = r1(hKg + allB + sC.sum); if (inWin(s)) add([{ hi: H, items: rem[H] }, { hi: bal, items: rem[bal] }, { hi: nextBal, items: sC.items }], s, 3, false); }
+            if (cands.length) break;
+          }
+        }
+      }
+      if (!cands.length) {
+        // cannot hit the window: closest 2-heat option, flagged
+        for (const sB of subsets(rem[bal])) add([{ hi: H, items: rem[H] }, { hi: bal, items: sB.items }], r1(hKg + sB.sum), 2, true);
+      }
+      cands.sort((a, b) => a.score - b.score);
+      const best = cands[0];
+      for (const p of best.parts) take(p.hi, p.items);
+      if (best.parts.length === 3) { state[nextBal] = 'bal'; bal = nextBal; }
+      lots.push({ parts: best.parts.map((p) => ({ hi: p.hi, items: [...p.items] })), sum: best.sum, out: best.out });
+    }
+    const real = lots;
+    return { lots: real, allocated: sum(real.filter((l) => !l.out && !l.short).map((l) => l.sum)), three: real.filter((l) => l.parts.length === 3).length, outCount: real.filter((l) => l.out || l.short).length };
+  }
+
+  PLG.defaults = { min: 300, max: 350, maxHeats: 3, pCap: 0.04, lookahead: 4, distPenalty: 3, threePenalty: 40, tailKg: 20, tailPenalty: 15, prefixOnly: true, leftoverLot: true, mode: 'anchor' };
+
+  PLG.letters = function (idx) { let n = idx, s = ''; do { s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26) - 1; } while (n >= 0); return s; };
+
+  function makeRow(h, items, o) {
+    items = [...items].sort((a, b) => a.idx - b.idx);
+    const qty = r1(sum(items.map((x) => x.w)));
+    const whole = items.length === h.pieces.length;
+    const pc = Math.min(h.p, o.pCap);
+    return { heat: h.heat, label: whole ? String(h.heat) : h.heat + ' ' + items.map((x) => PLG.letters(x.idx)).join(''), whole,
+      pieces: items.map((x) => x.w), pieceIdx: items.map((x) => x.idx), qty, ni: h.ni, niKg: qty * h.ni / 100, p: pc, pKg: qty * pc / 100, pcs: items.length, pOrig: h.p };
+  }
+  function makeLot(rows, no, leftover, seqOrder) {
+    if (seqOrder) rows.sort((a, b) => a.hi - b.hi); else rows.sort((a, b) => (b.whole - a.whole));
+    const qty = r1(sum(rows.map((r) => r.qty)));
+    const niKg = sum(rows.map((r) => r.niKg)), pKg = sum(rows.map((r) => r.pKg));
+    return { no, rows, qty, niKg, pKg, ni: niKg / qty * 100, p: pKg / qty * 100, pcs: sum(rows.map((r) => r.pcs)), leftover: !!leftover };
+  }
+
+  PLG.allocate = function (heats, opts) {
+    const o = Object.assign({}, PLG.defaults, opts || {});
+    let best = null;
+    for (let t = o.min + 5; t <= o.max - 5; t += 5) {
+      for (const tailPenalty of [0, o.tailPenalty]) {
+        const res = o.mode === 'anchor' ? runAnchor(heats, o, t) : o.mode === 'chain' ? runChain(heats, o, t) : runPlan(heats, Object.assign({}, o, { tailPenalty }), t);
+        const key = [res.allocated - (res.outCount || 0) * 1e5, -res.three, -res.lots.length];
+        if (!best || key[0] > best.key[0] + 1e-6 || (Math.abs(key[0] - best.key[0]) < 1e-6 && (key[1] > best.key[1] || (key[1] === best.key[1] && key[2] > best.key[2])))) best = Object.assign(res, { key, target: t });
+      }
+    }
+    const lots = best.lots.map((l, i) => { const lot = makeLot(l.parts.map((p) => Object.assign(makeRow(heats[p.hi], p.items, o), { hi: p.hi })), i + 1, false, o.mode === 'chain'); lot.out = !!(l.out || l.short); return lot; });
+    const used = heats.map(() => new Set());
+    best.lots.forEach((l) => l.parts.forEach((p) => p.items.forEach((x) => used[p.hi].add(x.idx))));
+    const leftParts = heats.map((h, hi) => ({ h, hi, items: h.pieces.map((w, idx) => ({ w, idx })).filter((x) => !used[hi].has(x.idx)) })).filter((x) => x.items.length);
+    const balance = leftParts.map(({ h, items }) => ({ heat: h.heat, ni: h.ni, p: h.p, pieces: items.map((x) => x.w), label: items.length === h.pieces.length ? String(h.heat) : h.heat + ' ' + items.map((x) => PLG.letters(x.idx)).join(''), qty: r1(sum(items.map((x) => x.w))) }));
+    if (o.leftoverLot) {
+      // leftover pieces become final lot(s), at most maxHeats heats and max kg each
+      let cur = [], curKg = 0;
+      const flush = () => { if (cur.length) lots.push(makeLot(cur, lots.length + 1, true, o.mode === 'chain')); cur = []; curKg = 0; };
+      for (const { h, hi, items } of leftParts) {
+        const kg = sum(items.map((x) => x.w));
+        if (cur.length >= o.maxHeats || curKg + kg > o.max) flush();
+        cur.push(Object.assign(makeRow(h, items, o), { hi })); curKg += kg;
+      }
+      flush();
+    }
+    const totalStock = r1(sum(heats.map((h) => sum(h.pieces))));
+    return { lots, balance: o.leftoverLot ? [] : balance, leftoverKg: r1(sum(balance.map((b) => b.qty))), totalStock, allocated: r1(best.allocated), opts: o };
+  };
+
+  PLG.totals = function (lots) {
+    const qty = r1(sum(lots.map((l) => l.qty))), niKg = sum(lots.map((l) => l.niKg)), pKg = sum(lots.map((l) => l.pKg));
+    return { qty, niKg, ni: qty ? niKg / qty * 100 : 0, p: qty ? pKg / qty * 100 : 0, pcs: sum(lots.map((l) => l.pcs)) };
+  };
+
+  // ---------- Excel test report (single sheet, client format) ----------
+  const thin = { style: 'thin', color: { argb: 'FF000000' } };
+  const box = { top: thin, left: thin, bottom: thin, right: thin };
+  const heatVal = (h) => (/^\d+$/.test(String(h)) ? Number(h) : h);
+
+  PLG.buildReport = function (ExcelJS, lots, meta) {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Test Report', { pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } } });
+    ws.columns = [{ width: 9 }, { width: 15 }, { width: 10 }, { width: 10 }, { width: 10 }, { width: 11 }, { width: 9 }, { width: 8 }];
+    const F = { name: 'Calibri', size: 11 }, FB = { name: 'Calibri', size: 11, bold: true };
+    const center = { horizontal: 'center', vertical: 'middle' };
+    const put = (addr, v, bold) => { const c = ws.getCell(addr); c.value = v; c.font = bold ? FB : F; c.alignment = center; c.border = box; return c; };
+    ws.mergeCells('A1:H1'); put('A1', meta.title || 'TEST REPORT', true);
+    ws.mergeCells('A2:H2'); put('A2', meta.tcNo || '', true);
+    put('A3', 'Inv No', true);
+    ws.mergeCells('B3:C3'); put('B3', meta.invNo || '', true);
+    ws.mergeCells('D3:E3'); put('D3', 'DATE:- ' + (meta.date || ''), true);
+    ws.mergeCells('F3:H3'); put('F3', 'VEHICLE NO. ' + (meta.vehicle || ''), true);
+    ['Sr. No', 'Heat No', 'Grade', 'Weight', 'Ni %', 'NI. KGS', 'P %', 'Pcs'].forEach((h, i) => put(String.fromCharCode(65 + i) + '4', h, true));
+    for (const k of ['B3', 'C3', 'D3', 'E3', 'F3', 'G3', 'H3']) ws.getCell(k).border = box;
+    let r = 5;
+    const subRows = [];
+    const side = (row) => { ws.getCell('A' + row).border = { left: thin }; ws.getCell('H' + row).border = { right: thin }; };
+    lots.forEach((lot, li) => {
+      const first = r, single = lot.rows.length === 1;
+      lot.rows.forEach((row) => {
+        put('B' + r, single ? heatVal(row.label) : (row.whole ? heatVal(row.label) : row.label), single);
+        put('D' + r, { formula: row.pieces.join('+'), result: row.qty }, single);
+        put('E' + r, row.ni, single).numFmt = '0.00';
+        put('F' + r, { formula: 'D' + r + '*E' + r + '/100', result: row.niKg }, single).numFmt = '0.00';
+        put('G' + r, row.p, single).numFmt = '0.00';
+        put('H' + r, row.pcs, single);
+        r++;
+      });
+      const last = r - 1;
+      if (first !== last) { ws.mergeCells('A' + first + ':A' + last); ws.mergeCells('C' + first + ':C' + last); }
+      put('A' + first, li + 1, false); put('C' + first, meta.grade || '', false);
+      for (let x = first; x <= last; x++) { ws.getCell('A' + x).border = box; ws.getCell('C' + x).border = box; }
+      if (!single) {
+        put('D' + r, { formula: 'SUM(D' + first + ':D' + last + ')', result: lot.qty }, true);
+        put('F' + r, { formula: 'SUM(F' + first + ':F' + last + ')', result: lot.niKg }, true).numFmt = '0.00';
+        put('H' + r, { formula: 'SUM(H' + first + ':H' + last + ')', result: lot.pcs }, true);
+        for (const k of ['A', 'B', 'C', 'E', 'G']) ws.getCell(k + r).border = { top: thin, bottom: thin, left: k === 'A' ? thin : undefined };
+        ws.getCell('E' + r).border = box; ws.getCell('G' + r).border = box;
+        subRows.push({ d: 'D' + r, f: 'F' + r, h: 'H' + r });
+        r++;
+      } else subRows.push({ d: 'D' + first, f: 'F' + first, h: 'H' + first });
+      side(r); r++; // spacer
+    });
+    const t = PLG.totals(lots), lastData = r - 1;
+    ws.mergeCells('A' + r + ':B' + r); put('A' + r, 'AVERAGE/TOTAL', true); put('C' + r, '', true);
+    put('D' + r, { formula: subRows.map((s) => s.d).join('+'), result: t.qty }, true);
+    put('F' + r, { formula: subRows.map((s) => s.f).join('+'), result: t.niKg }, true).numFmt = '0.00';
+    put('E' + r, { formula: 'F' + r + '/D' + r + '*100', result: t.ni }, true).numFmt = '0.00';
+    put('G' + r, { formula: 'SUMPRODUCT(D5:D' + lastData + ',G5:G' + lastData + ')/D' + r, result: t.p }, true).numFmt = '0.000';
+    put('H' + r, { formula: subRows.map((s) => s.h).join('+'), result: t.pcs }, true);
+    ws.getRow(r).eachCell((c) => { c.border = { top: { style: 'double', color: { argb: 'FF000000' } }, bottom: thin, left: thin, right: thin }; });
+    ws.pageSetup.printArea = 'A1:H' + r;
+    return wb;
+  };
+
+  // internal balance sheet (when leftovers are not made into a lot)
+  PLG.buildBalance = function (ExcelJS, balance, meta) {
+    const wb = new ExcelJS.Workbook(), b = wb.addWorksheet('Balance Stock');
+    b.columns = [{ width: 16 }, { width: 12 }, { width: 10 }, { width: 10 }, { width: 8 }, { width: 44 }];
+    b.getCell('A1').value = 'BALANCE STOCK (internal) ' + (meta.date || ''); b.getCell('A1').font = { bold: true };
+    ['HEAT NO', 'WT', 'NI %', 'P % (lab)', 'PCS', 'PIECE WEIGHTS'].forEach((v, i) => { const c = b.getRow(3).getCell(i + 1); c.value = v; c.font = { bold: true }; c.border = box; });
+    balance.forEach((q, i) => {
+      const x = b.getRow(4 + i);
+      [q.label, { formula: q.pieces.join('+'), result: q.qty }, q.ni, q.p, q.pieces.length, q.pieces.join(', ')].forEach((v, k) => { x.getCell(k + 1).value = v; x.getCell(k + 1).border = box; });
+    });
+    return wb;
+  };
+
+  // ---------- PDF test report (jsPDF + autotable) ----------
+  PLG.buildPdf = function (jsPDF, lots, meta) {
+    const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+    const f2 = (x) => x.toFixed(2), wt = (x) => String(r1(x));
+    const head = [
+      [{ content: meta.title || 'TEST REPORT', colSpan: 8 }],
+      [{ content: meta.tcNo || '', colSpan: 8 }],
+      ['Inv No', { content: meta.invNo || '', colSpan: 2 }, { content: 'DATE:- ' + (meta.date || ''), colSpan: 2 }, { content: 'VEHICLE NO. ' + (meta.vehicle || ''), colSpan: 3 }],
+      ['Sr. No', 'Heat No', 'Grade', 'Weight', 'Ni %', 'NI. KGS', 'P %', 'Pcs']
+    ];
+    const body = [];
+    lots.forEach((lot, li) => {
+      const n = lot.rows.length, single = n === 1, st = single ? { fontStyle: 'bold' } : {};
+      lot.rows.forEach((row, k) => {
+        const line = [];
+        if (k === 0) line.push({ content: String(li + 1), rowSpan: n, styles: { valign: 'middle' } });
+        line.push({ content: row.label, styles: st });
+        if (k === 0) line.push({ content: meta.grade || '', rowSpan: n, styles: { valign: 'middle' } });
+        line.push({ content: wt(row.qty), styles: st }, { content: f2(row.ni), styles: st }, { content: f2(row.niKg), styles: st }, { content: f2(row.p), styles: st }, { content: String(row.pcs), styles: st });
+        body.push(line);
+      });
+      if (!single) body.push(['', '', '', { content: wt(lot.qty), styles: { fontStyle: 'bold' } }, '', { content: f2(lot.niKg), styles: { fontStyle: 'bold' } }, '', { content: String(lot.pcs), styles: { fontStyle: 'bold' } }]);
+      body.push([{ content: '', colSpan: 8, styles: { minCellHeight: 4, cellPadding: 0, fontSize: 1, lineWidth: 0 } }]);
+    });
+    const t = PLG.totals(lots);
+    // scale so the whole report fits one A4 page, like the paper report; fall back to pages if it would get too small
+    const rowsN = 5 + sum(lots.map((l) => l.rows.length + (l.rows.length > 1 ? 1 : 0)));
+    const avail = 842 - 2 * 28 - lots.length * 4;
+    let fs = Math.min(8.5, (avail / rowsN) / 1.6);
+    const onePage = fs >= 6.2; if (!onePage) fs = 8.5;
+    const foot = [[{ content: 'AVERAGE/TOTAL', colSpan: 2 }, '', wt(t.qty), f2(t.ni), f2(t.niKg), t.p.toFixed(3), String(t.pcs)]];
+    doc.autoTable({
+      head, body, foot, startY: 28, margin: { left: 70, right: 70, top: 28, bottom: 28 }, theme: 'grid', showFoot: 'lastPage', showHead: 'firstPage',
+      styles: { font: 'helvetica', fontSize: fs, halign: 'center', textColor: 0, lineColor: 0, lineWidth: 0.5, cellPadding: fs * 0.22, minCellHeight: 0 },
+      headStyles: { fillColor: false, textColor: 0, fontStyle: 'bold', lineWidth: 0.5, lineColor: 0 },
+      footStyles: { fillColor: false, textColor: 0, fontStyle: 'bold', lineWidth: 0.5, lineColor: 0 },
+      columnStyles: { 1: { cellWidth: 82 } }
+    });
+    return doc;
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = PLG; else root.PLG = PLG;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+{
+const SAMPLE = {"heats":[{"heat":"7148","ni":85.7,"p":0.09,"pieces":[36.5,38,36.9,43.1,38,40.6,14,4.8]},{"heat":"7149","ni":81.6,"p":0.14,"pieces":[44.4,36,29.8,32.6,47.7,44.2,38.9,28.4]},{"heat":"7151","ni":91.4,"p":0.07,"pieces":[39.6,36.5,44.3,45.2,29.1,23.2,17.1,6.6]},{"heat":"7152","ni":86.1,"p":0.12,"pieces":[28.8,33,25.7,37.6,40,35,40.5,29.7]},{"heat":"7153","ni":78.8,"p":0.31,"pieces":[46.4,35.4,48.1,30.6,34.1,48.4,44.6,1]},{"heat":"7154","ni":88.4,"p":0.28,"pieces":[46.7,39.1,48.3,31.8,36.6,43.2,14.1,1.1]},{"heat":"7155","ni":87,"p":0.32,"pieces":[44.8,25.2,46.2,46.1,17.3,36.8,39.1,1.1]},{"heat":"7156","ni":87.2,"p":0.33,"pieces":[43,39.9,56.8,55,33.7,8.7,4.9,29.9]},{"heat":"7157","ni":80.3,"p":0.29,"pieces":[35.8,37.2,39.8,35,40.1,43.7,45.4,43.5]},{"heat":"7158","ni":87.3,"p":0.3,"pieces":[41.7,37.9,42.3,37.6,38.9,41,3.1,35.4]},{"heat":"7159","ni":76.63,"p":0.08,"pieces":[48.4,40.1,44.6,38.2,35.1,12.3,8.4]},{"heat":"7160","ni":87.36,"p":0.09,"pieces":[61.8,52.8,43.7,28.8,15.3,18.5,15.8,10.5]},{"heat":"7161","ni":88.31,"p":0.08,"pieces":[43.3,38.4,32.9,12,15.3,3.5,3.3,32.2]},{"heat":"7162","ni":89.6,"p":0.05,"pieces":[55.2,48.3,42.4,46.8,45.1,22.9,19.3]},{"heat":"7163","ni":90.12,"p":0.06,"pieces":[43.8,43.8,37.7,35.7,30.9,16.2,11.3]},{"heat":"7164","ni":83.68,"p":0.05,"pieces":[41.2,48.8,41.6,44.4,40.9,35.9,2.3,1.3]},{"heat":"7165","ni":89.76,"p":0.06,"pieces":[47.3,75.6,35.8,2.8,1.2,4.3,2.2]},{"heat":"7166","ni":90.59,"p":0.05,"pieces":[31.6,43.7,6.9,38.4,40.4,34.1]},{"heat":"7167","ni":90.92,"p":0.04,"pieces":[46.5,43.8,44.8,44.7,42.8,39.1]},{"heat":"7168","ni":89.89,"p":0.03,"pieces":[53.7,43.4,56.9,49.8,33.5,6.2]},{"heat":"7169","ni":90.25,"p":0.04,"pieces":[47.8,44.1,33.3,36.3,31.7,18.6,32]},{"heat":"7170","ni":93.98,"p":0.02,"pieces":[41.4,43.4,41.7,45.3,27.2,5.4,3.1]},{"heat":"7171","ni":88.26,"p":0.02,"pieces":[54.3,51.4,31.8,31,42.1,17.2,22.2]},{"heat":"7172","ni":93.15,"p":0,"pieces":[45.4,39.6,36.2,25.8,30.4,31.1,33.6,24.8]},{"heat":"7173","ni":92.79,"p":0,"pieces":[42.4,40.1,39.9,40.4,36.4,27.4,8.4]},{"heat":"7174","ni":93.54,"p":0,"pieces":[51.1,43.6,48.4,42,33.4,35.5]}],"excluded":[{"heat":"7175","reason":"missing NI % and P %"},{"heat":"7176","reason":"missing NI % and P %"}],"warnings":[],"file":"sample_data_for_claude.xlsx"};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const f1 = (x) => String(Math.round(x * 10) / 10), f2 = (x) => x.toFixed(2), f3 = (x) => x.toFixed(3);
+const today = () => { const d = new Date(); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); };
+const KEEP = ['min', 'max', 'mh', 'pcap', 'title', 'grade', 'tcNo', 'invNo', 'vehicle'], CHK = ['leftover'];
+$('date').value = today();
+try { const s = JSON.parse(localStorage.getItem('plg-settings2') || '{}'); for (const k of KEEP) if (s[k] != null) $(k).value = s[k]; for (const k of CHK) if (s[k] != null) $(k).checked = s[k]; } catch (e) {}
+
+let stock = SAMPLE, isSample = true, result = null, downloads = null, off = new Set();
+
+const opts = () => ({ min: +$('min').value || 300, max: +$('max').value || 350, maxHeats: +$('mh').value, pCap: +$('pcap').value, leftoverLot: $('leftover').checked });
+const meta = () => ({ title: $('title').value.trim() || 'TEST REPORT', tcNo: $('tcNo').value.trim(), invNo: $('invNo').value.trim(), date: $('date').value.trim(), vehicle: $('vehicle').value.trim(), grade: $('grade').value.trim() });
+const chosen = () => result ? result.lots.filter((l) => !off.has(l.no)) : [];
+function remember() { try { const s = {}; for (const k of KEEP) s[k] = $(k).value; for (const k of CHK) s[k] = $(k).checked; localStorage.setItem('plg-settings2', JSON.stringify(s)); } catch (e) {} }
+
+function stats() {
+  const sel = chosen(), t = PLG.totals(sel);
+  $('stats').innerHTML = [['Lots in report', sel.length + ' of ' + result.lots.length], ['Report weight', f1(t.qty) + ' kg'], ['Avg Ni / P %', f2(t.ni) + ' / ' + f3(t.p)], ['Pieces', t.pcs]]
+    .map(([k, v]) => '<div class="stat"><span>' + k + '</span><b>' + esc(v) + '</b></div>').join('');
+  const ok = sel.length && window.ExcelJS;
+  $('dlX').disabled = !ok; $('dlP').disabled = !(sel.length && window.jspdf && window.jspdf.jsPDF);
+}
+
+function run() {
+  const o = opts(); remember();
+  if (o.min >= o.max) { $('notes').innerHTML = '<li>Min lot kg must be below max lot kg.</li>'; return; }
+  result = PLG.allocate(stock.heats, o); off = new Set();
+  const notes = [];
+  for (const e of stock.excluded) notes.push('Heat ' + esc(e.heat) + ' left out: ' + esc(e.reason) + '.');
+  for (const w of stock.warnings) notes.push(esc(w));
+  const lo = result.lots.filter((l) => l.leftover);
+  const outs = result.lots.filter((l) => l.out);
+  if (outs.length) notes.push('Lot ' + outs.map((l) => l.no).join(', ') + ' could not reach ' + o.min + '–' + o.max + ' kg: the balance heat ran out' + (o.maxHeats < 3 ? ' and a 3rd heat is not allowed. Choose "3 (prefer 2)" to fix this' : '') + '.');
+  if (lo.length) notes.push('Last ' + (lo.length > 1 ? lo.length + ' lots hold' : 'lot holds') + ' leftover pieces (' + f1(result.leftoverKg) + ' kg) and may be outside ' + o.min + '–' + o.max + ' kg.');
+  $('notes').innerHTML = notes.map((n) => '<li>' + n + '</li>').join('');
+  $('src').textContent = (isSample ? 'Showing your sample sheet. Upload the current sheet to generate real lots. ' : 'Source: ' + stock.file + '. ') + stock.heats.length + ' heats, ' + f1(result.totalStock) + ' kg of stock. Heats are used in the order they appear in the sheet.';
+  $('lotsTitle').textContent = result.lots.length + ' lots';
+  $('lots').innerHTML = result.lots.length ? result.lots.map((l) => {
+    const rows = l.rows.map((r) => '<tr><td>' + esc(r.label) + '</td><td>' + f1(r.qty) + '</td><td>' + f2(r.ni) + '</td><td>' + f2(r.p) + '</td><td>' + r.pcs + '</td></tr>').join('');
+    const pcs = l.rows.map((r) => '<div><b>' + esc(r.label) + ':</b> ' + r.pieces.map((w, i) => PLG.letters(r.pieceIdx[i]) + ' ' + w).join(', ') + '</div>').join('');
+    const tag = l.out ? '<span class="tag lo">outside ' + esc(opts().min + '–' + opts().max) + ' kg</span>' : l.leftover ? '<span class="tag lo">leftover</span>' : '<span class="tag' + (l.rows.length === 3 ? ' t3' : '') + '">' + l.rows.length + ' heat' + (l.rows.length > 1 ? 's' : '') + '</span>';
+    return '<article class="lot" id="lot' + l.no + '"><header><h3>Lot ' + l.no + tag + '</h3><span class="kg">' + f1(l.qty) + ' kg</span></header>' +
+      '<div class="scroll"><table><thead><tr><th>Heat</th><th>Weight</th><th>Ni %</th><th>P %</th><th>Pcs</th></tr></thead><tbody>' + rows +
+      '<tr class="tot"><td>Total</td><td>' + f1(l.qty) + '</td><td>' + f2(l.ni) + '</td><td>' + f3(l.p) + '</td><td>' + l.pcs + '</td></tr></tbody></table></div>' +
+      '<div class="pcs">' + pcs + '</div><footer><label class="inc"><input type="checkbox" data-lot="' + l.no + '" checked> Include in test report</label></footer></article>';
+  }).join('') : '<div class="empty">No lot fits the weight window. Widen the window or allow 3 heats.</div>';
+  $('balSec').hidden = !result.balance.length;
+  $('balNote').textContent = 'Pieces not in any lot. Carry them into the next stock sheet, or tick "Put leftover pieces in a last lot".';
+  $('bal').innerHTML = '<thead><tr><th>Heat</th><th>Weight</th><th>Ni %</th><th>P % (lab)</th><th>Pcs</th><th>Piece weights</th></tr></thead><tbody>' +
+    result.balance.map((b) => '<tr><td>' + esc(b.label) + '</td><td>' + f1(b.qty) + '</td><td>' + f2(b.ni) + '</td><td>' + f2(b.p) + '</td><td>' + b.pieces.length + '</td><td>' + b.pieces.join(', ') + '</td></tr>').join('') + '</tbody>';
+  stats();
+}
+
+function fileBase(m) { const n = (m.tcNo || 'Test report').replace(/[^A-Za-z0-9 _.-]+/g, ' ').replace(/\s+/g, ' ').trim(); return n || 'Test report'; }
+async function save(kind) {
+  const msg = $('dlmsg'), sel = chosen(), m = meta();
+  if (!sel.length) return;
+  if (!downloads) { msg.className = 'msg err'; msg.textContent = 'Downloads are not available in this view. Open the artifact on claude.ai in a browser.'; return; }
+  const missing = [['BC/TC No', m.tcNo], ['Inv No', m.invNo], ['Vehicle No', m.vehicle]].filter((x) => !x[1]).map((x) => x[0]);
+  let data, name;
+  try {
+    if (kind === 'xlsx') { data = new Blob([await PLG.buildReport(ExcelJS, sel, m).xlsx.writeBuffer()]); name = fileBase(m) + '.xlsx'; }
+    else { data = PLG.buildPdf(window.jspdf.jsPDF, sel, m).output('blob'); name = fileBase(m) + '.pdf'; }
+  } catch (e) { msg.className = 'msg err'; msg.textContent = 'Could not build the file: ' + (e && e.message ? e.message : e); return; }
+  try {
+    await downloads.save({ filename: name, data });
+    msg.className = 'msg good'; msg.textContent = 'Saved ' + name + (missing.length ? '. Blank: ' + missing.join(', ') : '');
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = e && e.code === 'declined' ? 'Download cancelled.' : e && e.code === 'rate_limited' ? 'A download prompt is already open. Try again in a moment.' : 'Could not save the file' + (e && e.code ? ' (' + e.code + ')' : '') + '.';
+  }
+}
+
+async function loadFile(file) {
+  if (!file) return;
+  if (!/\.xlsx$/i.test(file.name)) { $('fmeta').textContent = 'Please choose an .xlsx file (re-save an old .xls as .xlsx first).'; return; }
+  if (!window.ExcelJS) { $('fmeta').textContent = 'The Excel library is still loading. Try again in a moment.'; return; }
+  $('fname').textContent = file.name; $('fmeta').textContent = 'Reading…';
+  try {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await file.arrayBuffer());
+    const p = PLG.parseWorkbook(wb);
+    if (p.error) { $('fmeta').textContent = p.error; return; }
+    if (!p.heats.length) { $('fmeta').textContent = 'No heats with weight, NI and P were found.'; return; }
+    stock = { heats: p.heats, excluded: p.excluded, warnings: p.warnings, file: file.name + ' / ' + p.sheetName };
+    isSample = false;
+    $('fmeta').textContent = p.heats.length + ' heats read from sheet "' + p.sheetName + '". Choose another file to replace it.';
+    run();
+  } catch (e) { $('fmeta').textContent = 'Could not read this file: ' + (e && e.message ? e.message : e); }
+}
+
+$('file').addEventListener('change', (e) => loadFile(e.target.files[0]));
+const drop = $('drop');
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('on'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('on'));
+drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('on'); loadFile(e.dataTransfer.files[0]); });
+for (const id of ['min', 'max', 'mh', 'pcap', 'leftover']) $(id).addEventListener('change', run);
+for (const id of ['title', 'grade', 'tcNo', 'invNo', 'vehicle']) $(id).addEventListener('input', remember);
+$('dlX').addEventListener('click', () => save('xlsx'));
+$('dlP').addEventListener('click', () => save('pdf'));
+$('lots').addEventListener('change', (e) => { const c = e.target.closest('input[data-lot]'); if (!c) return; const n = +c.dataset.lot; c.checked ? off.delete(n) : off.add(n); $('lot' + n).classList.toggle('off', !c.checked); stats(); });
+run();
+downloads = { save: async ({ filename, data }) => { const a = document.createElement('a'); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data])); a.download = filename; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); return { status: 'saved' }; } };
+}
+</script>
+</body>
+</html>
